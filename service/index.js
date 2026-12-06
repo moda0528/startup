@@ -5,6 +5,8 @@ const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const crypto = require('node:crypto');
 const path = require('node:path');
+const http = require('node:http');
+const { attachWebSocket } = require('./websocket');
 const { connectDatabase } = require('./database');
 const userStore = require('./userStore');
 const sessionStore = require('./sessionStore');
@@ -251,13 +253,15 @@ app.use((err, _req, res, _next) => {
 app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
 if (require.main === module) {
+  const server = http.createServer(app);
+  attachWebSocket(server);
   connectDatabase()
     .then(() => userStore.ensureIndexes())
     .then(() => sessionStore.ensureIndexes())
     .then(() => messageStore.ensureIndexes())
     .then(() => sessionStore.seedSamples(exampleSessions))
     .then(() => messageStore.seedSamples(exampleMessages))
-    .then(() => app.listen(port, () => console.log(`StudyMatch service listening on port ${port}`)))
+    .then(() => server.listen(port, () => console.log(`StudyMatch service listening on port ${port}`)))
     .catch((error) => {
       console.error('Database startup failed:', error.message);
       process.exitCode = 1;

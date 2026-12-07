@@ -238,6 +238,7 @@ api.post('/sessions/:id/messages', requireAuth, async (req, res, next) => {
     if (!validText(text, 500)) return res.status(400).json({ msg: 'Message must be between 1 and 500 characters.' });
     const message = { id: crypto.randomUUID(), from: req.user.email, text: text.trim(), time: new Date().toISOString() };
     await messageStore.addMessage(session.id, message);
+    app.locals.chatWebSocket?.broadcastChat(session.id, message, session.members);
     res.status(201).json({ message });
   } catch (error) { next(error); }
 });
@@ -254,7 +255,7 @@ app.get('*', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'index.h
 
 if (require.main === module) {
   const server = http.createServer(app);
-  attachWebSocket(server);
+  app.locals.chatWebSocket = attachWebSocket(server);
   connectDatabase()
     .then(() => userStore.ensureIndexes())
     .then(() => sessionStore.ensureIndexes())

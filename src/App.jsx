@@ -21,9 +21,23 @@ export default function App() {
     setSessions(result.sessions);
   }, []);
 
+  // WebSocket notifications are merged into the existing cached MongoDB history.
+  const receiveMessage = useCallback((id, message) => {
+    setMessages((current) => {
+      const previous = current[id] || [];
+      if (previous.some((existing) => existing.id === message.id)) return current;
+      return { ...current, [id]: [...previous, message] };
+    });
+  }, []);
+
   const loadMessages = useCallback(async (id) => {
     const result = await request(`/sessions/${encodeURIComponent(id)}/messages`);
-    setMessages((current) => ({ ...current, [id]: result.messages }));
+    setMessages((current) => {
+      // A WebSocket message can arrive while this history request is in flight.
+      const seen = new Set(result.messages.map((message) => message.id));
+      const newer = (current[id] || []).filter((message) => !seen.has(message.id));
+      return { ...current, [id]: [...result.messages, ...newer].sort((a, b) => a.time.localeCompare(b.time)) };
+    });
   }, []);
 
   useEffect(() => {
@@ -151,7 +165,7 @@ export default function App() {
           } />
           <Route path="/chat" element={
             <Chat user={user} sessions={sessions} messages={messages}
-              onSend={sendMessage} onLoadMessages={loadMessages} />
+              onSend={sendMessage} onLoadMessages={loadMessages} onReceive={receiveMessage} />
           } />
           <Route path="*" element={<main><h2>Page not found</h2><NavLink to="/">Return home</NavLink></main>} />
         </Routes>
@@ -160,7 +174,7 @@ export default function App() {
         <hr />
         <span>Kyungju Jo</span><br />
         <a href="https://github.com/moda0528/startup" target="_blank" rel="noreferrer">GitHub repository</a>
-        <p className="demo-note">Accounts, courses, study sessions, and messages are handled by the Express server. Records reset if the service restarts; the database comes later.</p>
+        <p className="demo-note">Accounts, courses, study sessions, and chat messages are stored in MongoDB. Study group chat updates live over WebSocket.</p>
       </footer>
     </BrowserRouter>
   );

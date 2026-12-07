@@ -1,37 +1,106 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { shortCourse } from '../data.js';
 
-export default function Chat({ user, sessions, messages, onSend, onLoadMessages }) {
+export default function Chat({ user, sessions, messages, onSend, onLoadMessages, onReceive }) {
   const [params, setParams] = useSearchParams();
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [live, setLive] = useState(false);
+  const socketRef = useRef(null);
   const mine = user ? sessions.filter((session) => session.members.includes(user.email)) : [];
   const selectedId = params.get('session');
   const active = mine.find((session) => session.id === selectedId) || mine[0];
+  const activeId = active?.id;
   const conversation = active ? messages[active.id] || [] : [];
 
-  // Poll the Express API to see messages from other browser sessions.
-  // A later deliverable will replace polling with real WebSockets.
   useEffect(() => {
-    if (!active || !user) return undefined;
-    let current = true;
-    const refresh = () => onLoadMessages(active.id)
-      .then(() => { if (current) setLoadError(''); })
-      .catch((error) => { if (current) setLoadError(error.message); });
+    if (!activeId || !user?.email) return undefined;
+    let mounted = true;
+    let connection;
+    let retryTimer;
+    let retries = 0;
+    let subscribed = false;
+    setLive(false);
+    setLoadError('');
+
+    // Load existing history from MongoDB; the socket receives subsequent updates.
+    const refresh = () => onLoadMessages(activeId)
+      .then(() => { if (mounted) setLoadError(''); })
+      .catch((error) => { if (mounted) setLoadError(error.message); });
     refresh();
-    const timer = setInterval(refresh, 10000);
-    return () => { current = false; clearInterval(timer); };
-  }, [active?.id, user?.email, onLoadMessages]);
+
+    function connect() {
+      if (!mounted) return;
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const socket = new WebSocket(`${protocol}//${window.location.host}/ws/chat`);
+      connection = socket;
+      socketRef.current = socket;
+      subscribed = false;
+
+      socket.onopen = () => {
+        retries = 0;
+        socket.send(JSON.stringify({ type: 'subscribe', sessionId: activeId }));
+      };
+      socket.onmessage = (messageEvent) => {
+        if (!mounted) return;
+        let event;
+        try { event = JSON.parse(messageEvent.data); } catch { return; }
+        if (event.type === 'subscribed' && event.sessionId === activeId) {
+          subscribed = true;
+          setLive(true);
+          setLoadError('');
+          // Fetch again to catch any messages posted during connection setup.
+          refresh();
+        } else if (event.type === 'chat' && event.sessionId === activeId && event.message) {
+          onReceive(activeId, event.message);
+        } else if (event.type === 'error') {
+          setLoadError(event.message || 'Chat connection error');
+        }
+      };
+      socket.onclose = () => {
+        subscribed = false;
+        if (socketRef.current === socket) socketRef.current = null;
+        if (!mounted) return;
+        setLive(false);
+        // Resume automatically if the server restarts or the connection drops.
+        retries += 1;
+        retryTimer = setTimeout(connect, Math.min(10000, 1000 * 2 ** Math.min(retries, 4)));
+      };
+      socket.onerror = () => { if (mounted) setLive(false); };
+    }
+    connect();
+
+    // HTTP remains a fallback while WebSocket is unavailable.
+    const backupTimer = setInterval(() => {
+      if (!subscribed) refresh();
+    }, 10000);
+    return () => {
+      mounted = false;
+      clearTimeout(retryTimer);
+      clearInterval(backupTimer);
+      socketRef.current = null;
+      if (connection) connection.close();
+    };
+  }, [activeId, user?.email, onLoadMessages, onReceive]);
 
   async function send(event) {
     event.preventDefault();
-    if (!active || !draft.trim() || busy) return;
+    const text = draft.trim();
+    if (!activeId || !text || busy) return;
     setBusy(true);
     try {
-      const success = await onSend(active.id, draft);
-      if (success) setDraft('');
+      const socket = socketRef.current;
+      if (live && socket?.readyState === WebSocket.OPEN) {
+        // Send the actual chat data over WebSocket; server saves to MongoDB.
+        socket.send(JSON.stringify({ type: 'chat', sessionId: activeId, text }));
+        setDraft('');
+      } else {
+        // Fallback to existing Express API if the socket is reconnecting.
+        const success = await onSend(activeId, text);
+        if (success) setDraft('');
+      }
     } finally { setBusy(false); }
   }
 
@@ -51,6 +120,7 @@ export default function Chat({ user, sessions, messages, onSend, onLoadMessages 
       </section>
       <section>
         <h3>Messages</h3>
+        <p role="status" className="small text-muted">{live ? '● Live — messages arrive instantly' : 'Connecting to live chat… HTTP fallback available'}</p>
         {loadError && <p role="alert" className="text-danger">{loadError}</p>}
         <div className="messages" role="log" aria-label="Chat messages" aria-live="polite">
           {conversation.length === 0 && <p>No messages yet. Say hello!</p>}
@@ -65,7 +135,6 @@ export default function Chat({ user, sessions, messages, onSend, onLoadMessages 
           <input id="message" type="text" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Type a message..." maxLength={500} required />
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send'}</button>
         </form>
-        <small className="text-muted">Messages use the Express backend. New messages are checked every 10 seconds until real WebSockets are added.</small>
       </section>
       <section>
         <h3>Group Members ({active.members.length})</h3>

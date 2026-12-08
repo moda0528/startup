@@ -42,7 +42,7 @@ The study session shows the course information, members, and a chat box where me
 - Users can browse study sessions they are looking for.
 - Users can join available study sessions.
 - Users can communicate with other users of their study group.
-- Users can see live updates when students create and join study sessions.
+- Users can view study sessions created by other students.
 
 ### Technologies
 
@@ -53,9 +53,9 @@ I am going to use the required technologies in the following ways.
 - **React** - I will use React to build reusable components for login, course lists, study sessions, and study groups. React will also handle page routing and update UI when users interact with the application.
 - **Service** - I will use a Node.js/Express backend service for handling users' accounts, logging in/out, creating/joining study sessions. Also I will call a third-party API to show motivational quotes.
 - **DB/Login** - I will store user accounts, courses, study sessions, and study group information in a database. Users will be able to safely register and log in/out.
-- **WebSocket** - I will use WebSocket to send and receive real-time updates when users create or join sessions and to support communication between members of a study group.
+- **WebSocket** - I use WebSocket to send and receive real-time chat messages between members of a study group.
 
-Third-party API: https://api.quotable.io/random
+Third-party API: https://dummyjson.com/quotes/random
 
 ## 🚀 Specification Deliverable
 
@@ -160,13 +160,11 @@ I successfully deployed the application to AWS and tested the frontend and backe
 
 - Use `cd service && npm install && npm test` to run endpoint tests, and `npm run build` in the repository root to build React.
 - For local development, run `node service/index.js` in one terminal and `npm run dev` in another.
-- The app currently stores accounts, sessions, and messages **in server memory**, as in the course's Simon Service example. Restarting the backend resets these records. MongoDB storage will be a later deliverable.
-- The live quote depends on the external API being reachable. Chat updates are fetched periodically; real WebSocket delivery is a later deliverable.
+- At the Service deliverable stage, the app stored accounts, sessions, and messages **in server memory**, as in the course's Simon Service example. MongoDB persistence was added in the DB deliverable.
+- The live quote depends on the external API being reachable. At the Service deliverable stage, chat updates were fetched periodically. Real-time WebSocket delivery was added in the WebSocket deliverable.
 - To deploy both applications and the backend, use the new `deployService.sh` instead of the previous React-only deployment script. Test all endpoints on the deployed site after deployment.
 
 [StudyMatch](https://startup.kyungju.click) | [GitHub repository](https://github.com/moda0528/startup)
-
-## 🚀 DB deliverable
 
 ## 🚀 DB deliverable
 
@@ -186,11 +184,21 @@ For this deliverable, I connected StudyMatch to MongoDB Atlas to store user acco
 
 ## 🚀 WebSocket deliverable
 
-For this deliverable I did the following. I checked the box `[x]` and added a description for things I completed.
+For this deliverable, I added real-time study-group chat using WebSocket while keeping MongoDB Atlas as the permanent storage for messages. I deployed the finished application to AWS and tested live messaging between two separate user accounts.
 
-- [ ] I completed the prerequisites for this deliverable (Simon deployed, GitHub link, Git commits)
-- [ ] **Backend listens for WebSocket connection** - I did not complete this part of the deliverable.
-- [ ] **Frontend makes WebSocket connection** - I did not complete this part of the deliverable.
-- [ ] **Data sent over WebSocket connection** - I did not complete this part of the deliverable.
-- [ ] **WebSocket data displayed** - I did not complete this part of the deliverable.
-- [ ] **Application is fully functional** - I did not complete this part of the deliverable.
+- [x] **Prerequisites** - Deployed Simon WebSocket at [simon.kyungju.click](https://simon.kyungju.click), kept a link to my [GitHub repository](https://github.com/moda0528/startup) on the StudyMatch site, made meaningful Git commits throughout development, and updated my development notes.
+- [x] **Backend listens for WebSocket connection** - Used the Node.js `ws` package to accept authenticated connections at `/ws/chat` through the existing Express HTTP server. The backend checks the login cookie, validates the browser origin, and verifies study-session membership before subscribing a client or accepting a chat message.
+- [x] **Frontend makes WebSocket connection** - The React `Chat` component opens a `ws://` connection locally or `wss://` on HTTPS, subscribes to the selected study session, and cleans up the connection when the component changes or unmounts. Vite proxies `/ws` to the local backend during development.
+- [x] **Data sent over WebSocket connection** - When connected, the chat form sends JSON messages to the server over WebSocket. The backend validates and stores each message in MongoDB, then broadcasts it to connected members of that study session. An existing HTTP endpoint remains available as a fallback when the live connection is unavailable.
+- [x] **WebSocket data displayed** - React handles incoming chat events and displays new messages immediately without refreshing the page. The chat also loads prior messages from MongoDB and shows whether the live connection is active.
+- [x] **Application is fully functional** - StudyMatch uses real registration/login, course and study-session APIs, MongoDB persistence, and study-group messaging rather than simulated chat replies. I deployed it to [startup.kyungju.click](https://startup.kyungju.click) and verified real-time two-way chat between two accounts in the same study session.
+
+### WebSocket testing and deployment
+
+- The React production build succeeded and all **9 backend tests passed**, including WebSocket authentication, same-origin checks, room membership, broadcasting, and persistence-adapter behavior.
+- Tested chat locally in two browser windows with different accounts; messages appeared without reloading.
+- Deployed Simon WebSocket and StudyMatch to AWS. The `simon` and `startup` services were both reported online by PM2 after deployment.
+- Repeated the two-account chat test on the live StudyMatch site. Both accounts received messages, and chat history **remained saved after refreshing both windows**.
+- Run `npm --prefix service test` to check the backend and `npm run build` to build the frontend.
+
+[Live StudyMatch](https://startup.kyungju.click) | [Simon WebSocket](https://simon.kyungju.click) | [GitHub repository](https://github.com/moda0528/startup)

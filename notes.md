@@ -78,7 +78,7 @@ Interesting things I have learned about AWS
 - `useEffect` can save changes to `localStorage` and set up timers with cleanup.
 - Component props pass data and callback functions between StudyMatch pages.
 - `localStorage` keeps demo accounts, study sessions, and messages after a page refresh.
-- `setInterval` can simulate incoming WebSocket chat messages until a real backend exists.
+- In the Reactivity deliverable, `setInterval` simulated chat replies; real WebSocket chat was implemented later.
 - I mocked login, account creation, session membership, group messages, and rotating study quotes without a server.
 
 ## Service (Node.js and Express)
@@ -89,7 +89,7 @@ Interesting things I have learned about AWS
 - `cookie-parser` reads a login token from an HTTP-only cookie; protected routes check the token.
 - `bcryptjs` hashes passwords before storage and checks them at login without saving plaintext passwords.
 - The Dashboard fetches a motivational quote from a third-party API.
-- The backend currently holds data in memory, so restarting Node clears accounts and sessions until we add a database.
+- During the Service deliverable, data was held in memory; MongoDB now preserves accounts, sessions, and messages across restarts.
 - The service has its own `package.json` and requires a different deployment script from the React-only deliverable.
 
 ## Database (MongoDB)
@@ -103,3 +103,33 @@ Interesting things I have learned about AWS
 - Express uses the MongoDB driver to read and write data.
 - BCrypt hashes passwords before storing them in the database.
 - MongoDB Atlas requires the server's IP address to be allowed.
+
+## WebSocket (real-time chat)
+
+- HTTP requests such as `fetch('/api/...')` are useful for loading pages and existing chat history, but WebSocket keeps a connection open so the server can push new messages immediately.
+- A WebSocket URL uses `ws://` during local development and `wss://` on the HTTPS production website.
+- I used the `ws` package on the Node.js backend and a browser `WebSocket` in the React `Chat` component. Both communicate through `/ws/chat`.
+- My Vite development proxy forwards `/api` HTTP requests and `/ws` WebSocket connections to the backend on port 4000 (`ws: true` enables the WebSocket proxy).
+- The backend uses the existing login cookie to authenticate WebSocket connections, checks the browser origin, and confirms that a student belongs to a study session before allowing that student to subscribe or send messages.
+- The client sends a JSON `subscribe` event for its selected session, then sends JSON `chat` events when the user submits a message.
+- The backend saves the message to MongoDB **before** broadcasting it to connected members of that study session; chat from one group should not be broadcast to unrelated groups.
+- React updates the visible chat when it receives a WebSocket `chat` event, without needing to reload. Existing history still loads from the database through HTTP.
+- A React `useEffect` creates the socket and cleans it up when the session changes or the component unmounts. The client attempts reconnection if the connection closes, and the HTTP endpoint is a fallback.
+- Automated tests check authentication, origin validation, membership and broadcast behavior. All 9 backend tests passed, and the frontend production build succeeded.
+- I tested two different accounts in separate browser windows, first locally and then at [startup.kyungju.click](https://startup.kyungju.click). Messages appeared live and remained saved after refreshing both windows.
+- I deployed [Simon WebSocket](https://simon.kyungju.click) and StudyMatch to AWS. When SSH timed out, I diagnosed an EC2 instance-status failure, rebooted the instance, confirmed that all three status checks passed, and then deployed successfully.
+
+### Useful commands
+
+```bash
+# In the startup project root
+npm --prefix service test
+npm run build
+
+# Local development: run in separate terminals
+cd service && npm start
+npm run dev
+
+# Deploy to AWS from the project root
+./deployService.sh -k ~/Downloads/kyungju-aws-key.pem -h kyungju.click -s startup
+```

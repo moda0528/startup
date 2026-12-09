@@ -42,6 +42,7 @@ export default function Dashboard({ user, sessions, myCourses, onJoin, onAddCour
     <main>
       <h2>Welcome, {user?.name || 'Guest'}!</h2>
       <h3>Available Study Sessions</h3>
+      <p className="small text-muted">Demo rooms are automatically scheduled examples. Student counts include only people who have actually joined.</p>
       <label htmlFor="course-filter">Filter by course: </label>{' '}
       <select id="course-filter" value={filter} onChange={(event) => setFilter(event.target.value)}>
         <option value="all">All courses</option>
@@ -57,7 +58,7 @@ export default function Dashboard({ user, sessions, myCourses, onJoin, onAddCour
               const full = session.members.length >= session.maxStudents;
               return (
                 <tr key={session.id}>
-                  <td>{shortCourse(session.course)}</td>
+                  <td>{shortCourse(session.course)}{session.isDemo && <span className="badge bg-secondary ms-2">Demo</span>}</td>
                   <td>{session.location}</td>
                   <td>{displayDate(session.date)}</td>
                   <td>{session.time}</td>

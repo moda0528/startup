@@ -38,7 +38,7 @@ export default function Sessions({ user, sessions, onCreate, onLeave }) {
               </div>
             )}
             <div><label htmlFor="date">Date:</label><input type="date" id="date" value={date} min={dateAfter(0)} onChange={(event) => setDate(event.target.value)} required /></div>
-            <div><label htmlFor="time">Time:</label><input type="time" id="time" value={time} onChange={(event) => setTime(event.target.value)} required /></div>
+            <div><label htmlFor="time">Time (Utah):</label><input type="time" id="time" value={time} onChange={(event) => setTime(event.target.value)} required /></div>
             <div><label htmlFor="location">Location:</label><input type="text" id="location" placeholder="e.g. Library, Talmage Building" value={location} onChange={(event) => setLocation(event.target.value)} maxLength={100} required /></div>
             <div><label htmlFor="max-students">Max Students:</label>
               <select id="max-students" value={maxStudents} onChange={(event) => setMaxStudents(Number(event.target.value))}>
@@ -58,7 +58,7 @@ export default function Sessions({ user, sessions, onCreate, onLeave }) {
               <tbody>
                 {mine.map((session) => (
                   <tr key={session.id}>
-                    <td>{shortCourse(session.course)}</td><td>{displayDate(session.date)}</td>
+                    <td>{shortCourse(session.course)}{session.isDemo && <span className="badge bg-secondary ms-2">Demo</span>}</td><td>{displayDate(session.date)}</td>
                     <td>{session.time}</td><td>{session.location}</td>
                     <td>{session.members.length}/{session.maxStudents}</td>
                     <td className="actions-cell">

@@ -11,31 +11,19 @@ const { connectDatabase } = require('./database');
 const userStore = require('./userStore');
 const sessionStore = require('./sessionStore');
 const messageStore = require('./messageStore');
+const { futureDate, hasStarted } = require('./sessionSchedule');
 
 const app = express();
 const port = Number(process.argv[2] || process.env.PORT || 4000);
 const TOKEN_COOKIE = 'studymatchToken';
 
-function dateAfter(days) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
+// Transparent, joinable demo rooms for a new installation. Existing records are
+// never overwritten; old samples rotate into new rooms at the next list request.
 const exampleSessions = [
-  { id: 'sample-235', course: 'CS 235 - Data Structures', date: dateAfter(2), time: '18:00', location: 'Library', maxStudents: 5, members: ['alex@example.com', 'sam@example.com', 'linus@example.com'], createdBy: 'alex@example.com' },
-  { id: 'sample-260', course: 'CS 260 - Web Programming', date: dateAfter(3), time: '15:00', location: 'Talmage Building', maxStudents: 6, members: ['alex@example.com', 'sam@example.com', 'linus@example.com', 'annie@example.com'], createdBy: 'sam@example.com' },
-  { id: 'sample-math', course: 'MATH 112 - Calculus', date: dateAfter(4), time: '17:00', location: 'Library', maxStudents: 5, members: ['alex@example.com', 'annie@example.com'], createdBy: 'annie@example.com' },
+  { id: 'sample-235', course: 'CS 235 - Data Structures', date: futureDate(2), time: '18:00', location: 'Online (Demo)', maxStudents: 5, members: [], createdBy: 'studymatch-demo', isDemo: true },
+  { id: 'sample-260', course: 'CS 260 - Web Programming', date: futureDate(3), time: '18:00', location: 'Online (Demo)', maxStudents: 5, members: [], createdBy: 'studymatch-demo', isDemo: true },
+  { id: 'sample-math', course: 'MATH 112 - Calculus', date: futureDate(4), time: '18:00', location: 'Online (Demo)', maxStudents: 5, members: [], createdBy: 'studymatch-demo', isDemo: true },
 ];
-const exampleMessages = {
-  'sample-235': [
-    { id: 'intro-1', from: 'Alex', text: 'Are we studying chapter 5?', time: new Date().toISOString() },
-    { id: 'intro-2', from: 'Sam', text: "I'll be there!", time: new Date().toISOString() },
-  ],
-  'sample-260': [
-    { id: 'intro-3', from: 'Alex', text: 'Anyone want to review React Router?', time: new Date().toISOString() },
-  ],
-};
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -173,10 +161,13 @@ api.post('/sessions', requireAuth, async (req, res, next) => {
   try {
     const { course, date, time, location, maxStudents } = req.body || {};
     if (!validText(course, 80) || !validText(location, 100) ||
-        typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < dateAfter(0) ||
+        typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
         typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
-        !Number.isInteger(Number(maxStudents)) || Number(maxStudents) < 2 || Number(maxStudents) > 10) {
-      return res.status(400).json({ msg: 'Complete all session fields with a valid future date and group size (2–10).' });
+        !Number.isInteger(Number(maxStudents)) || Number(maxStudents) < 2 || Number(maxStudents) > 10 ||
+        !Number.isFinite(Date.parse(`${date}T12:00:00Z`)) ||
+        new Date(`${date}T12:00:00Z`).toISOString().slice(0, 10) !== date ||
+        hasStarted({ date, time })) {
+      return res.status(400).json({ msg: 'Use a future date and time (Utah time) and a group size of 2–10.' });
     }
     const session = {
       id: crypto.randomUUID(), course: course.trim(), date, time, location: location.trim(),
@@ -190,11 +181,12 @@ api.post('/sessions/:id/join', requireAuth, async (req, res, next) => {
   try {
     const session = await sessionFromRequest(req, res);
     if (!session) return;
+    if (hasStarted(session)) return res.status(409).json({ msg: 'This study session has already started.' });
     if (inSession(session, req.user.email)) return res.status(409).json({ msg: 'You are already in this session.' });
     if (session.members.length >= session.maxStudents) return res.status(409).json({ msg: 'This session is full.' });
     // MongoDB update is atomic to prevent overfilling a session with concurrent joins.
     const updated = await sessionStore.joinSession(session.id, req.user.email);
-    if (!updated) return res.status(409).json({ msg: 'This session is full or you already joined.' });
+    if (!updated) return res.status(409).json({ msg: 'This session is full, has started, or you already joined.' });
     res.json({ session: updated });
   } catch (error) { next(error); }
 });
@@ -261,7 +253,6 @@ if (require.main === module) {
     .then(() => sessionStore.ensureIndexes())
     .then(() => messageStore.ensureIndexes())
     .then(() => sessionStore.seedSamples(exampleSessions))
-    .then(() => messageStore.seedSamples(exampleMessages))
     .then(() => server.listen(port, () => console.log(`StudyMatch service listening on port ${port}`)))
     .catch((error) => {
       console.error('Database startup failed:', error.message);
